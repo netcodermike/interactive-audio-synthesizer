@@ -12,7 +12,7 @@ An interactive synthesis workbench that renders oscillator patches through an en
 ## Features
 
 - Sine, square, saw, and triangle waveforms.
-- Adjustable frequency, duration, low-pass cutoff, and echo amount.
+- Adjustable frequency, duration, low-pass cutoff, and echo amount and delay.
 - Attack/release envelope and sample clipping protection.
 - 44.1 kHz, mono, signed 16-bit little-endian PCM WAV export.
 - Text patch overview and a standalone visual Web Audio patch playground.
@@ -44,13 +44,13 @@ See [validation notes](docs/VALIDATION.md) for what was actually executed during
 
 ## Architecture and data
 
-`main.cpp` defines `Patch`, a phase oscillator, one-pole low-pass filter, feedback echo buffer, WAV header writer, and interactive command loop. The render chain is oscillator → attack/release envelope → low-pass → echo → PCM. The delay is 11,025 samples (250 ms). `CMakeLists.txt` builds a dependency-free executable and registers the self-test. `playground.html` is a companion browser interface with visual controls and live Web Audio playback; its DSP implementation is independent of the C++ WAV renderer.
+`main.cpp` defines `Patch`, a phase oscillator, one-pole low-pass filter, feedback echo buffer, WAV header writer, and interactive command loop. The render chain is oscillator → attack/release envelope → low-pass → echo → PCM. The echo delay starts at 250 ms and is adjustable in both editions. `CMakeLists.txt` builds a dependency-free executable and registers the self-test. `playground.html` is a companion browser interface with visual controls and live Web Audio playback; its DSP implementation is independent of the C++ WAV renderer.
 
-At the prompt use `wave triangle`, `freq 440`, `duration 4`, `cutoff 1200`, `echo 0.3`, `show`, `render tone.wav`, and `quit`. Supported ranges: 20–10,000 Hz pitch, 0.1–60 seconds duration, 20–20,000 Hz cutoff, 0–0.8 echo. Open `playground.html` in a modern browser for the live preview.
+At the prompt use `wave triangle`, `freq 440`, `duration 4`, `cutoff 1200`, `echo 0.3`, `delay 100`, `show`, `render tone.wav`, and `quit`. Supported ranges are 20–10,000 Hz pitch, 0.1–60 seconds duration, 20–20,000 Hz cutoff, 0–0.8 echo, and 30–750 ms echo delay. Open `playground.html` in a modern browser for the live preview.
 
 ## Limitations and next steps
 
-The C++ program renders files rather than streaming to an audio device. Browser preview is a separate implementation and will not sound sample-identical. Square/saw oscillators are naive and can alias at high frequencies. There is no MIDI, polyphony, editable node topology, patch persistence, or DAW plugin format. The command loop supports one command/value pair at a time and file paths without spaces. Listening volume is controlled by your player/browser.
+The C++ program renders files rather than streaming to an audio device. Browser preview is a separate implementation and will not sound sample-identical. Square/saw oscillators are naive and can alias at high frequencies. There is no MIDI, polyphony, editable node topology, patch persistence, or DAW plugin format. Enter one command per line. The render path can include spaces. Listening volume is controlled by your player or browser.
 
 ## Troubleshooting
 

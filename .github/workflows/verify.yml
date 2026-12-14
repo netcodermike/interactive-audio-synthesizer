@@ -19,3 +19,4 @@ jobs:
           quit
           ' | ./build/synth
           python3 tests/check_wav.py test.wav
+          python3 tests/check_cli.py ./build/synth

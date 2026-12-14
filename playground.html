@@ -5,12 +5,111 @@
 <label>Pitch <input id="pitch" type="range" min="40" max="1800" value="220"> <output id="pitchValue">220 Hz</output></label>
 <label>Cutoff <input id="cutoff" type="range" min="40" max="12000" value="1600"> <output id="cutoffValue">1600 Hz</output></label>
 <label>Echo <input id="echo" type="range" min="0" max="0.7" step="0.01" value="0.2"> <output id="echoValue">0.2</output></label>
-<button id="play">Play</button> <button id="stop">Stop</button><p id="status" role="status">Audio starts only when you press Play.</p><canvas id="scope" width="850" height="150" aria-label="Audio waveform"></canvas>
+<label>Echo delay <input id="delay" type="range" min="30" max="750" value="250"> <output id="delayValue">250 ms</output></label>
+<button id="play">Play</button> <button id="stop" disabled>Stop</button><p id="status" role="status">Audio starts only when you press Play.</p><canvas id="scope" width="850" height="150" aria-label="Audio waveform"></canvas>
 <script>
-let ctx,osc,filter,delay,feedback,gain,analyser;const el=id=>document.getElementById(id);
-function update(){el('pitchValue').textContent=el('pitch').value+' Hz';el('cutoffValue').textContent=el('cutoff').value+' Hz';el('echoValue').textContent=el('echo').value;if(osc){osc.type=el('wave').value;osc.frequency.setTargetAtTime(+el('pitch').value,ctx.currentTime,.02);filter.frequency.setTargetAtTime(+el('cutoff').value,ctx.currentTime,.02);feedback.gain.setTargetAtTime(+el('echo').value,ctx.currentTime,.02);}}
-function stop(){if(osc){gain.gain.setTargetAtTime(0,ctx.currentTime,.02);const old=osc;osc=null;setTimeout(()=>{old.stop();ctx.close();ctx=null;},160);el('play').disabled=true;setTimeout(()=>el('play').disabled=false,200);}el('status').textContent='Stopped.';}
-el('play').onclick=async()=>{if(ctx)return;ctx=new AudioContext();await ctx.resume();osc=ctx.createOscillator();filter=ctx.createBiquadFilter();filter.type='lowpass';delay=ctx.createDelay(1);delay.delayTime.value=.25;feedback=ctx.createGain();gain=ctx.createGain();gain.gain.value=.12;analyser=ctx.createAnalyser();analyser.fftSize=1024;osc.connect(filter);filter.connect(gain);filter.connect(delay);delay.connect(feedback);feedback.connect(delay);feedback.connect(gain);gain.connect(analyser);analyser.connect(ctx.destination);update();osc.start();el('status').textContent='Playing. Adjust the controls to hear the signal change.';draw();};
-function draw(){if(!ctx||!osc)return;const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);const c=el('scope').getContext('2d');c.clearRect(0,0,850,150);c.strokeStyle='#88e1bb';c.beginPath();data.forEach((v,i)=>{const x=i/data.length*850,y=v/255*150;i?c.lineTo(x,y):c.moveTo(x,y);});c.stroke();requestAnimationFrame(draw);}
-el('stop').onclick=stop;['pitch','cutoff','echo','wave'].forEach(id=>el(id).oninput=update);window.addEventListener('pagehide',()=>{if(ctx)ctx.close();});
+let active;
+const el = id => document.getElementById(id);
+const scope = el('scope');
+const graph = scope.getContext('2d');
+
+function update() {
+    const pitch = Number(el('pitch').value);
+    const cutoff = Number(el('cutoff').value);
+    const echo = Number(el('echo').value);
+    const delay = Number(el('delay').value);
+    el('pitchValue').textContent = pitch + ' Hz';
+    el('cutoffValue').textContent = cutoff + ' Hz';
+    el('echoValue').textContent = echo;
+    el('delayValue').textContent = delay + ' ms';
+    if (active?.osc) {
+        const time = active.ctx.currentTime;
+        active.osc.type = el('wave').value;
+        active.osc.frequency.setTargetAtTime(pitch, time, .02);
+        active.filter.frequency.setTargetAtTime(cutoff, time, .02);
+        active.feedback.gain.setTargetAtTime(echo, time, .02);
+        active.delay.delayTime.setTargetAtTime(delay / 1000, time, .02);
+    }
+}
+
+function transition(message) {
+    el('play').disabled = Boolean(active);
+    el('stop').disabled = !active;
+    el('status').textContent = message;
+}
+
+function stop(message = 'Stopped.', fade = true) {
+    const previous = active;
+    active = undefined;
+    transition(message);
+    graph.clearRect(0, 0, scope.width, scope.height);
+    if (!previous) return;
+    cancelAnimationFrame(previous.frame);
+    const close = () => previous.ctx.close().catch(() => {});
+    if (fade && previous.gain && previous.ctx.state === 'running') {
+        previous.gain.gain.setTargetAtTime(0, previous.ctx.currentTime, .015);
+        setTimeout(close, 100);
+    } else {
+        close();
+    }
+}
+
+function draw(patch) {
+    if (active !== patch) return;
+    patch.analyser.getByteTimeDomainData(patch.data);
+    graph.clearRect(0, 0, scope.width, scope.height);
+    graph.strokeStyle = '#88e1bb';
+    graph.beginPath();
+    patch.data.forEach((value, index) => {
+        const x = index / patch.data.length * scope.width;
+        const y = value / 255 * scope.height;
+        if (index) graph.lineTo(x, y);
+        else graph.moveTo(x, y);
+    });
+    graph.stroke();
+    patch.frame = requestAnimationFrame(() => draw(patch));
+}
+
+el('play').onclick = async () => {
+    if (active) return;
+    let patch;
+    try {
+        const ctx = new AudioContext();
+        patch = active = {ctx};
+        transition('Starting audio…');
+        await ctx.resume();
+        if (active !== patch) return;
+
+        const osc = patch.osc = ctx.createOscillator();
+        const filter = patch.filter = ctx.createBiquadFilter();
+        const delay = patch.delay = ctx.createDelay(1);
+        const feedback = patch.feedback = ctx.createGain();
+        const gain = patch.gain = ctx.createGain();
+        const analyser = patch.analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        patch.data = new Uint8Array(analyser.fftSize);
+        filter.type = 'lowpass';
+        gain.gain.value = .12;
+        delay.delayTime.value = Number(el('delay').value) / 1000;
+        osc.connect(filter);
+        filter.connect(gain);
+        filter.connect(delay);
+        delay.connect(feedback);
+        feedback.connect(delay);
+        feedback.connect(gain);
+        gain.connect(analyser);
+        analyser.connect(ctx.destination);
+        update();
+        osc.start();
+        transition('Playing. Adjust the controls to hear the signal change.');
+        draw(patch);
+    } catch {
+        if (!patch || active === patch) stop('Could not start audio. Press Play to retry.', false);
+    }
+};
+
+el('stop').onclick = () => stop();
+['pitch', 'cutoff', 'echo', 'delay', 'wave'].forEach(id => el(id).oninput = update);
+window.addEventListener('pagehide', () => stop('Stopped.', false));
+update();
 </script></html>
